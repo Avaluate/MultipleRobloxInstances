@@ -23,14 +23,16 @@ See [Releases](https://github.com/Avaluate/MultipleRobloxInstances/releases) for
 
 ## Will Roblox ban people for using MRI?
 > [!CAUTION]
-> Users should be aware even if Roblox do not moderate people for using MRI, **Roblox games often prohibit using utilities like MRI, as MRI can be used for farming**.
+> Although Roblox does not moderate people for using MRI, **Roblox games often prohibit using utilities like MRI due to "farming"** (though, games cannot detect MRI). Users use MRI at their own risk.
 
-While Roblox likely considers using Multiple Roblox Instances unwanted behaviour, **there are no recorded instances of users being moderated in any form for using Multiple Roblox Instances**. This is also given Multiple Roblox Instances has about 230,000 downloads as of 2026.
+While Roblox likely considers using Multiple Roblox Instances unwanted behaviour, **there is no recorded instance of anyone being moderated for using Multiple Roblox Instances**. 
 
-MainDab does not support or condone cheating. This tool is maintained to solely support game development in MainDab, not for "farming". Users use MRI at their own risk. 
+Multiple Roblox Instances has about 230,000 downloads as of 2026, with 0 reports of moderative action by Roblox.
 
-## Is this a virus?
-No, [see this page for more information.](https://github.com/Avaluate/MultipleRobloxInstances/wiki/Is-this-a-virus%3F)
+MainDab does not support or condone cheating. This tool is maintained to solely support game development in MainDab, not for "farming". It is against the rules in many games to use alternate accounts for "farming" purposes.
+
+## Is Multiple Roblox Instances a virus?
+No, [see this page for more information](https://github.com/Avaluate/MultipleRobloxInstances/wiki/Is-this-a-virus%3F).
 
 ## Brief history
 MRI was originally made as a tool for the [MainDab Roblox Exploit](https://github.com/Avaluate/MainDab), a keyless Roblox exploit.
