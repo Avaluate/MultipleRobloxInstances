@@ -21,6 +21,8 @@
 	<Company>MainDab Ministry of Transportation</Company>
 	<Product>Multiple Roblox Instances</Product>
 	<Description>Multiple Roblox Instances is a Roblox tool allowing for 2 or more instances open on separate accounts.</Description>
+	<SignAssembly>False</SignAssembly>
+	<Authors>MainDab Ministry of Transportation</Authors>
   </PropertyGroup>
 
   <ItemGroup>
