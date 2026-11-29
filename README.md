@@ -15,11 +15,12 @@
 See [Releases](https://github.com/Avaluate/MultipleRobloxInstances/releases) for downloads and the [Wiki](https://github.com/Avaluate/MultipleRobloxInstances/wiki) for help.
 
 ## Features
-* Allows for opening Roblox on **2 or more accounts at the same time** (dependent on your system resources)
-* (Attempts to) **fix Error 773** (error with teleports)
-* Basic process manager to see which accounts are active
-* Compatible with 3rd party launchers like Bloxstrap, Fishstrap, Voidstrap
-* Windows 10/11 only
+* Allows for opening Roblox on **2 or more accounts at the same time** (dependent on system resources)
+* (Attempts to) **fix Error 773** / error with teleports
+* **Basic process manager** to see which accounts are active
+* **Compatible with 3rd party launchers** like Bloxstrap, Fishstrap, Voidstrap
+
+Multiple Roblox Instances is for **Windows 10/11 only**.
 
 ## Will Roblox ban people for using MRI?
 > [!CAUTION]
