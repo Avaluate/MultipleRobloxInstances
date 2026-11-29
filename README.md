@@ -26,7 +26,14 @@ Multiple Roblox Instances is for **Windows 10/11 only**.
 > [!CAUTION]
 > Although Roblox does not moderate people for using MRI, **Roblox games often prohibit using utilities like MRI due to "farming"** (though, games cannot detect MRI). Users use MRI at their own risk.
 
-While Roblox likely considers using Multiple Roblox Instances unwanted behaviour, **there is no recorded instance of anyone being moderated for using Multiple Roblox Instances**. 
+<p align="center">
+  <a href="https://maindab.org/discord">
+    <img src="https://github.com/Avaluate/MultipleRobloxInstances/blob/main/Cover/236662271-ce6bc2c8-7690-436a-97d0-1cfea56b541f.png" alt="Logo" >
+  </a>
+</p>
+
+
+While Roblox considers using Multiple Roblox "malicious behaviour", **there is no recorded instance of anyone being moderated for using Multiple Roblox Instances**. 
 
 Multiple Roblox Instances has about 230,000 downloads as of 2026, with 0 reports of moderative action by Roblox.
 
