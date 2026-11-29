@@ -12,8 +12,10 @@
 
 **Multiple Roblox Instances (MRI) is a Roblox tool allowing for 2 or more instances open on separate accounts.** It is working as of November 2026.
 
-> [!NOTE]
-> See [Releases](https://github.com/Avaluate/MultipleRobloxInstances/releases) for downloads and the [Wiki](https://github.com/Avaluate/MultipleRobloxInstances/wiki) for help.
+See [Releases](https://github.com/Avaluate/MultipleRobloxInstances/releases) for downloads and the [Wiki](https://github.com/Avaluate/MultipleRobloxInstances/wiki) for help.
+
+> [!WARNING]
+> **MainDab does not support or condone cheating**. This tool is maintained solely to support game development in MainDab, not for "farming". **It is against the rules in many games to use alternate accounts for "farming" purposes.**
 
 ## Features
 * Allows for opening Roblox on **2 or more accounts at the same time** (dependent on system resources)
@@ -33,13 +35,11 @@ Multiple Roblox Instances is for **Windows 10/11 only**.
   </a>
 </p>
 
-
 While Roblox considers using Multiple Roblox "malicious behaviour", **there is no recorded instance of anyone being moderated for using Multiple Roblox Instances**. 
 
 Multiple Roblox Instances has about 230,000 downloads as of 2026, with 0 reports of moderative action by Roblox.
 
-> [!NOTE]
-> **MainDab does not support or condone cheating**. This tool is maintained solely to support game development in MainDab, not for "farming". It is against the rules in many games to use alternate accounts for "farming" purposes.
+This does not mean Multiple Roblox Instances is safe to use, and Roblox may one day moderate people for using it without prior warning.
 
 ## Is Multiple Roblox Instances a virus?
 No, [see this page for more information](https://github.com/Avaluate/MultipleRobloxInstances/wiki/Is-this-a-virus%3F).
