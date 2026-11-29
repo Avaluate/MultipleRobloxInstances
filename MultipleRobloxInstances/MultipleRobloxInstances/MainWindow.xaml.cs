@@ -2,12 +2,13 @@
 using Newtonsoft.Json.Linq;
 using System.Diagnostics;
 using System.IO;
-using System.Management;
-using System.Net;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 
@@ -15,71 +16,56 @@ namespace MultipleRobloxInstances
 {
     public partial class MainWindow : Window
     {
-        public readonly string Version = "2.2";
+        public readonly string Version = "2.3";
         public readonly string RobloxPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox");
-        public bool LastTaskIsRoblox = false; // 2nd log is the real one
-        public FileInfo Last;
-        public Mutex RobloxLock;
-        public FileStream RobloxCookieLock;
+        public Mutex? RobloxLock;
+        public FileStream? RobloxCookieLock;
         public readonly string WindowsUser = Environment.UserDomainName + "\\" + Environment.UserName;
-        private static readonly HttpClient RobloxAPI = new HttpClient();
+        private static readonly HttpClient RobloxAPI = new();
+        private static readonly Regex GameJoinRegex = new Regex(@"\buniverseid:(\d+).*?\buserid:(\d+)", RegexOptions.Compiled); // do not touch this...
+        private readonly object LogGate = new object();
+        private readonly HashSet<string> ClaimedLogs = new(StringComparer.OrdinalIgnoreCase);
+        private FileSystemWatcher? LogWatch;
 
         public int RobloxInstancesOpen()
         {
             Process[] pname = Process.GetProcessesByName("RobloxPlayerBeta");
-            return pname.Length;
-        }
-
-        // to simplify
-        public FileInfo? MostRecentRobloxLogFile()
-        {
-            DirectoryInfo Directory = new DirectoryInfo(System.IO.Path.Combine(RobloxPath, "logs"));
-            FileInfo[] FileInf = Directory.GetFiles();
-
-            // Find the most recently edited file
-            FileInfo MostRecent = FileInf.OrderByDescending(file => file.LastWriteTime).FirstOrDefault();
-
-            if (MostRecent != null)
+            try { return pname.Length; }
+            finally
             {
-                return MostRecent;
-            }
-            else
-            {
-                return null;
+                foreach (Process p in pname) { p.Dispose(); }
             }
         }
 
         public string[] ReadViaShadowCopy(string filePath)
         {
-            string tempPath = Path.GetTempFileName();
+            string tempPath = Path.Combine(Path.GetTempPath(), "MRI_" + Guid.NewGuid().ToString("N") + ".log");
 
             try
             {
-                File.Copy(filePath, tempPath, overwrite: true);
+                // keep trying...
+                for (int attempt = 0; ; attempt++)
+                {
+                    try
+                    {
+                        File.Copy(filePath, tempPath, overwrite: true);
+                        break;
+                    }
+                    catch (IOException) when (attempt < 4)
+                    {
+                        Thread.Sleep(100);
+                    }
+                }
+
                 return File.ReadAllLines(tempPath);
             }
             finally
             {
-                if (File.Exists(tempPath))
-                {
-                    File.Delete(tempPath);
-                }
+                try { File.Delete(tempPath); }
+                catch (IOException) { }
             }
         }
 
-
-        public bool CheckIfProcessExists(int PID)
-        {
-            try
-            {
-                using Process p = Process.GetProcessById(PID);
-                return !p.HasExited;
-            }
-            catch (ArgumentException)
-            {
-                return false;
-            }
-        }
 
         public Dictionary<string, string>? GetRobloxDetails(string[] Lines)
         {
@@ -88,13 +74,11 @@ namespace MultipleRobloxInstances
                 if (line.Contains("game_join_loadtime"))
                 {
                     // Use a regex to extract universeid and userid
-                    var match = Regex.Match(line, @"universeid:(\d+),.*userid:(\d+)");
+                    Match match = GameJoinRegex.Match(line);
                     if (match.Success)
                     {
                         string universeId = match.Groups[1].Value;
-                        string userId = match.Groups[2].Value;
-
-                 
+                        string userId = match.Groups[2].Value;         
                         Dictionary<string, string> Data = new()
                         {
                             { "Universe", universeId },
@@ -139,122 +123,178 @@ namespace MultipleRobloxInstances
             storyboard.Children.Add(Anims);
             storyboard.Begin();
         }
-        public void Scaling(DependencyObject ElementName, double Before, double After, double Time)
-        {
-            DoubleAnimation ScalingX = new DoubleAnimation()
-            {
-                From = Before,
-                To = After,
-                Duration = TimeSpan.FromSeconds(Time),
-                EasingFunction = new QuarticEase { EasingMode = EasingMode.EaseInOut }
-            };
-
-            Storyboard.SetTarget(ScalingX, ElementName);
-            Storyboard.SetTargetProperty(ScalingX, new PropertyPath("RenderTransform.Children[0].ScaleX"));
-            Storyboard StoryboardX = new Storyboard();
-            StoryboardX.Children.Add(ScalingX);
-
-            DoubleAnimation ScalingY = new DoubleAnimation()
-            {
-                From = Before,
-                To = After,
-                Duration = TimeSpan.FromSeconds(Time),
-                EasingFunction = new QuarticEase { EasingMode = EasingMode.EaseInOut }
-            };
-
-            Storyboard.SetTarget(ScalingY, ElementName);
-            Storyboard.SetTargetProperty(ScalingY, new PropertyPath("RenderTransform.Children[0].ScaleY"));
-            Storyboard StoryboardY = new Storyboard();
-            StoryboardY.Children.Add(ScalingY);
-
-            StoryboardX.Begin();
-            StoryboardY.Begin();
-        }
 
         // ---------------- //
         // ** MAIN LOGIC ** //
         // ---------------- //
 
-        // When Roblox new instance
-        void ProcessWatch()
+        /*
+         Roblox writes one log per client launch, so the logs folder is the launch signal. Watching it avoids
+         Win32_ProcessStartTrace, which was the only thing that required administrator rights.
+        */
+        private void StartLogWatch()
         {
-            ManagementEventWatcher StartWatch = new ManagementEventWatcher(new WqlEventQuery("SELECT * FROM Win32_ProcessStartTrace"));
-            StartWatch.EventArrived += new EventArrivedEventHandler(ProcessWatchEvent);
-            StartWatch.Start();
+            DirectoryInfo Logs = new DirectoryInfo(Path.Combine(RobloxPath, "logs"));
+            if (!Logs.Exists)
+            {
+                return;
+            }
+
+            LogWatch = new FileSystemWatcher(Logs.FullName, "*_last.log")
+            {
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.CreationTime,
+                IncludeSubdirectories = false
+            };
+            LogWatch.Created += LogWatchCreated;
+            LogWatch.Error += (_, _) =>
+            {
+                try { LogWatch?.Dispose(); }
+                catch { }
+                StartLogWatch();
+            };
+            LogWatch.EnableRaisingEvents = true;
         }
 
-        // When Roblox detected
-        public bool Debounce = false;
-        public void ProcessWatchEvent(object sender, EventArrivedEventArgs e)
+        // Logs that already exist belong to clients that are gone (or were just closed), so don't card them.
+        private void ClaimExistingLogs()
         {
-            // 2nd task is valid Roblox
-
-            if ((string)e.NewEvent.Properties["ProcessName"].Value == "RobloxPlayerBeta.exe")
+            DirectoryInfo Logs = new DirectoryInfo(Path.Combine(RobloxPath, "logs"));
+            if (!Logs.Exists)
             {
-                if (Debounce)
+                return;
+            }
+
+            lock (LogGate)
+            {
+                foreach (FileInfo Log in Logs.GetFiles("*_last.log"))
                 {
-                    Debounce = false;
-                    Task.Run(async () =>
+                    ClaimedLogs.Add(Log.FullName);
+                }
+            }
+        }
+
+        private void LogWatchCreated(object sender, FileSystemEventArgs e)
+        {
+            string Name = Path.GetFileName(e.FullPath);
+
+            // every launch also creates a CrashHandler log, which never contains game details
+            if (!Name.Contains("_Player_") || Name.Contains("_CrashHandler_"))
+            {
+                return;
+            }
+
+            _ = Task.Run(() => HandleNewLog(e.FullPath));
+        }
+
+        private async Task HandleNewLog(string File)
+        {
+            // the file exists before Roblox writes anything to it
+            await Task.Delay(500);
+
+            lock (LogGate)
+            {
+                if (!ClaimedLogs.Add(File))
+                {
+                    return;
+                }
+            }
+
+            await ReadFromLog(File);
+        }
+
+        // Roblox holds its log open for the whole session, so a file we can open exclusively means the client is gone.
+        private static bool IsLogReleased(string File)
+        {
+            if (!System.IO.File.Exists(File))
+            {
+                return true;
+            }
+
+            try
+            {
+                using FileStream Stream = new FileStream(File, FileMode.Open, FileAccess.Read, FileShare.None);
+                return true;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        // reports which process holds a file, which is how we find the client to kill
+        private static int? ProcessHoldingFile(string File)
+        {
+            uint Session;
+            if (RmStartSession(out Session, 0, Guid.NewGuid().ToString("N")) != 0) { return null; }
+
+            try
+            {
+                string[] Files = { File };
+                if (RmRegisterResources(Session, 1, Files, 0, null, 0, null) != 0)  { return null; }
+
+                uint Needed = 0;
+                uint Count = 0;
+                uint Reasons = 0;
+                if (RmGetList(Session, out Needed, ref Count, null, ref Reasons) != 234 || Needed == 0) { return null; }
+
+                RM_PROCESS_INFO[] Infos = new RM_PROCESS_INFO[Needed];
+                Count = Needed;
+                if (RmGetList(Session, out Needed, ref Count, Infos, ref Reasons) != 0) { return null;  }
+
+                for (int i = 0; i < Count; i++)
+                {
+                    int ProcessID = Infos[i].Process.dwProcessId;
+                    try
                     {
-                        await CheckMoitorLog(Convert.ToInt32(e.NewEvent.Properties["ProcessID"].Value));
-                    });
+                        using Process Candidate = Process.GetProcessById(ProcessID);
+                        if (Candidate.ProcessName == "RobloxPlayerBeta") { return ProcessID; }
+                    }
+                    catch (Exception) { }
                 }
-                else
-                {
-                    Debounce = true;
-                }
+
+                return null;
             }
-            else
-            {
-            }
-        }
-        public async Task CheckMoitorLog(int RobloxProcessID)
-        { 
-            // for first time: we already ran MostRecentRobloxLogFile(); before roblox start.
-            for (int i = 0; i < 30; i++) // 15 seconds allowance
-            {
-                // new file detect
-                FileInfo MostRecent = MostRecentRobloxLogFile();
-                if (MostRecent.FullName != Last.FullName)
-                {
-                    Last = MostRecentRobloxLogFile();
-                    _ = ReadFromLog(MostRecent.FullName, RobloxProcessID);
-                    break;
-                }
-                Thread.Sleep(500);
-            }
+            finally { RmEndSession(Session); }
         }
 
-        public async Task ReadFromLog(string File, int RobloxProcessID)
+        public async Task ReadFromLog(string File)
         {
             string GameName = "Failed to obtain";
             string DisplayName = "Failed to obtain";
             string RobloxUsername = "Failed to obtain";
             string RobloxAvatarUrl = "Failed";
             bool ObtainedRobloxDetails = false;
-            int UIIndex = 900000;
 
-            Process RblxProcess = null;
+            RobloxInstance? Card = null;
+
+            void RemoveCard()
+            {
+                RobloxInstance? Instance = Card;
+                if (Instance == null) { return; }
+
+                Card = null;
+                this.Dispatcher.Invoke(() =>
+                {
+                    this.WP1.Children.Remove(Instance);
+                    UpdateEmptyState();
+                });
+            }
+
             try
             {
-                RblxProcess = Process.GetProcessById(RobloxProcessID);
-            }
-            catch (Exception)
-            {
-                return;
-            }
-
-            using (RblxProcess)
-            {
-                while (!RblxProcess.HasExited)
+                int ReleasedChecks = 0;
+                while (true)
                 {
                     if (!ObtainedRobloxDetails)
                     {
-                        string[] Data = ReadViaShadowCopy(File);
-
                         try
                         {
-                            Dictionary<string, string> RobloxDetails = GetRobloxDetails(Data);
+                            string[] Data = ReadViaShadowCopy(File);
+                            Dictionary<string, string>? RobloxDetails = GetRobloxDetails(Data);
 
                             if (RobloxDetails != null)
                             {
@@ -264,7 +304,7 @@ namespace MultipleRobloxInstances
                                 // universe -> place name
                                 try
                                 {
-                                    HttpResponseMessage UniverseRes = await RobloxAPI.GetAsync($"https://games.roblox.com/v1/games?universeIds={UniverseID}");
+                                    using HttpResponseMessage UniverseRes = await RobloxAPI.GetAsync($"https://games.roblox.com/v1/games?universeIds={UniverseID}");
                                     string UniverseResString = await UniverseRes.Content.ReadAsStringAsync();
 
                                     // damn roblox
@@ -283,7 +323,7 @@ namespace MultipleRobloxInstances
                                 // user id -> username
                                 try
                                 {
-                                    HttpResponseMessage UsernameRes = await RobloxAPI.GetAsync($"https://users.roblox.com/v1/users/{RobloxID}");
+                                    using HttpResponseMessage UsernameRes = await RobloxAPI.GetAsync($"https://users.roblox.com/v1/users/{RobloxID}");
                                     string UsernameResString = await UsernameRes.Content.ReadAsStringAsync();
                                     JObject UsernameJson = JObject.Parse(UsernameResString);
                                     DisplayName = UsernameJson["displayName"].ToString();
@@ -294,31 +334,53 @@ namespace MultipleRobloxInstances
                                 // user id -> avatar img
                                 try
                                 {
-                                    HttpResponseMessage AvatarRes = await RobloxAPI.GetAsync($"https://thumbnails.roblox.com/v1/users/avatar-headshot?size=150x150&format=png&userIds={RobloxID}");
+                                    using HttpResponseMessage AvatarRes = await RobloxAPI.GetAsync($"https://thumbnails.roblox.com/v1/users/avatar-headshot?size=150x150&format=png&userIds={RobloxID}");
                                     string AvatarResString = await AvatarRes.Content.ReadAsStringAsync();
                                     JObject AvatarJson = JObject.Parse(AvatarResString);
                                     RobloxAvatarUrl = AvatarJson["data"][0]["imageUrl"].ToString();
                                 }
                                 catch (Exception) { }
 
-                                this.Dispatcher.Invoke(() =>
+                                BitmapImage? AvatarImage = null;
+                                try
+                                {
+                                    if (!String.IsNullOrEmpty(RobloxAvatarUrl) && RobloxAvatarUrl != "Failed")
+                                    {
+                                        byte[] AvatarBytes = await RobloxAPI.GetByteArrayAsync(RobloxAvatarUrl);
+                                        BitmapImage Bitmap = new BitmapImage();
+                                        using (MemoryStream Stream = new MemoryStream(AvatarBytes))
+                                        {
+                                            Bitmap.BeginInit();
+                                            Bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                                            Bitmap.StreamSource = Stream;
+                                            Bitmap.EndInit();
+                                        }
+                                        Bitmap.Freeze();
+                                        AvatarImage = Bitmap;
+                                    }
+                                }
+                                catch (Exception) { }
+
+                                await this.Dispatcher.InvokeAsync(() =>
                                 {
                                     // add to UI
                                     RobloxInstance NewInstance = new RobloxInstance();
+                                    Card = NewInstance;
                                     this.WP1.Children.Add(NewInstance);
-                                    UIIndex = WP1.Children.IndexOf(NewInstance);
+                                    UpdateEmptyState();
 
                                     // button
                                     void KillRoblox()
                                     {
                                         try
                                         {
-                                            if (!RblxProcess.HasExited)
+                                            if (ProcessHoldingFile(File) is int ProcessID)
                                             {
-                                                RblxProcess.Kill();
+                                                using Process Target = Process.GetProcessById(ProcessID);
+                                                Target.Kill();
                                             }
                                         }
-                                        catch (Exception) { this.WP1.Children.Remove(NewInstance); }
+                                        catch (Exception) { RemoveCard(); }
                                     }
 
                                     NewInstance.KilInstance.Click += (_, _) => KillRoblox();
@@ -327,38 +389,12 @@ namespace MultipleRobloxInstances
                                     NewInstance.FullUsername.Content = RobloxUsername;
                                     NewInstance.GameName.Content = GameName;
 
-                                    try
+                                    if (AvatarImage != null)
                                     {
-                                        BitmapImage bitmap = new BitmapImage();
-                                        bitmap.BeginInit();
-                                        bitmap.UriSource = new Uri(@RobloxAvatarUrl, UriKind.Absolute);
-                                        bitmap.EndInit();
-                                        NewInstance.PFP.Source = bitmap;
+                                        NewInstance.PFP.Source = AvatarImage;
                                     }
-                                    catch { }
 
-                                    Fade(NewInstance.PFP, 1, 0, 0);
-                                    Fade(NewInstance.DisplayName, 1, 0, 0);
-                                    Fade(NewInstance.FullUsername, 1, 0, 0);
-                                    Fade(NewInstance.GameName, 1, 0, 0);
-                                    Fade(NewInstance.KilInstance, 1, 0, 0);
-
-                                    Task.Delay(100);
-                                    Fade(NewInstance.PFP, 0, 1, 0.5);
-                                    Move(NewInstance.PFP, new Thickness(NewInstance.PFP.Margin.Left, NewInstance.PFP.Margin.Top - 20, NewInstance.PFP.Margin.Right, NewInstance.PFP.Margin.Bottom), NewInstance.PFP.Margin, 0.75);
-                                    Task.Delay(100);
-                                    Fade(NewInstance.DisplayName, 0, 1, 0.5);
-                                    Move(NewInstance.DisplayName, new Thickness(NewInstance.DisplayName.Margin.Left, NewInstance.DisplayName.Margin.Top - 20, NewInstance.DisplayName.Margin.Right, NewInstance.DisplayName.Margin.Bottom), NewInstance.DisplayName.Margin, 0.75);
-                                    Task.Delay(100);
-                                    Fade(NewInstance.FullUsername, 0, 1, 0.5);
-                                    Move(NewInstance.FullUsername, new Thickness(NewInstance.FullUsername.Margin.Left, NewInstance.FullUsername.Margin.Top - 20, NewInstance.FullUsername.Margin.Right, NewInstance.FullUsername.Margin.Bottom), NewInstance.FullUsername.Margin, 0.75);
-                                    Task.Delay(100);
-                                    Fade(NewInstance.GameName, 0, 1, 0.5);
-                                    Move(NewInstance.GameName, new Thickness(NewInstance.GameName.Margin.Left, NewInstance.GameName.Margin.Top - 20, NewInstance.GameName.Margin.Right, NewInstance.GameName.Margin.Bottom), NewInstance.GameName.Margin, 0.75);
-                                    Task.Delay(100);
-                                    Fade(NewInstance.KilInstance, 0, 1, 0.5);
-                                    Move(NewInstance.KilInstance, new Thickness(NewInstance.KilInstance.Margin.Left, NewInstance.KilInstance.Margin.Top - 20, NewInstance.KilInstance.Margin.Right, NewInstance.KilInstance.Margin.Bottom), NewInstance.KilInstance.Margin, 0.75);
-
+                                    _ = AnimateCardIn(NewInstance);
                                 });
 
                                 ObtainedRobloxDetails = true;
@@ -367,22 +403,60 @@ namespace MultipleRobloxInstances
                         catch (Exception) { }
                     }
 
+                    if (IsLogReleased(File))
+                    {
+                        if (++ReleasedChecks >= 3) { break; }
+                    }
+                    else { ReleasedChecks = 0; }
+
                     await Task.Delay(1000);
                 }
             }
-
-            this.Dispatcher.Invoke(() =>
+            catch (Exception) { }
+            finally
             {
-                try { this.WP1.Children.RemoveAt(UIIndex); }
+                try { RemoveCard(); }
                 catch { }
-            });
+            }
+        }
+
+        private void UpdateEmptyState()
+        {
+            EmptyState.Visibility = WP1.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private async Task AnimateCardIn(RobloxInstance NewInstance)
+        {
+            try
+            {
+                Fade(NewInstance.PFP, 1, 0, 0);
+                Fade(NewInstance.DisplayName, 1, 0, 0);
+                Fade(NewInstance.FullUsername, 1, 0, 0);
+                Fade(NewInstance.GameName, 1, 0, 0);
+                Fade(NewInstance.KilInstance, 1, 0, 0);
+
+                await Task.Delay(100);
+                Fade(NewInstance.PFP, 0, 1, 0.5);
+                Move(NewInstance.PFP, new Thickness(NewInstance.PFP.Margin.Left, NewInstance.PFP.Margin.Top - 20, NewInstance.PFP.Margin.Right, NewInstance.PFP.Margin.Bottom), NewInstance.PFP.Margin, 0.75);
+                await Task.Delay(100);
+                Fade(NewInstance.DisplayName, 0, 1, 0.5);
+                Move(NewInstance.DisplayName, new Thickness(NewInstance.DisplayName.Margin.Left, NewInstance.DisplayName.Margin.Top - 20, NewInstance.DisplayName.Margin.Right, NewInstance.DisplayName.Margin.Bottom), NewInstance.DisplayName.Margin, 0.75);
+                await Task.Delay(100);
+                Fade(NewInstance.FullUsername, 0, 1, 0.5);
+                Move(NewInstance.FullUsername, new Thickness(NewInstance.FullUsername.Margin.Left, NewInstance.FullUsername.Margin.Top - 20, NewInstance.FullUsername.Margin.Right, NewInstance.FullUsername.Margin.Bottom), NewInstance.FullUsername.Margin, 0.75);
+                await Task.Delay(100);
+                Fade(NewInstance.GameName, 0, 1, 0.5);
+                Move(NewInstance.GameName, new Thickness(NewInstance.GameName.Margin.Left, NewInstance.GameName.Margin.Top - 20, NewInstance.GameName.Margin.Right, NewInstance.GameName.Margin.Bottom), NewInstance.GameName.Margin, 0.75);
+                await Task.Delay(100);
+                Fade(NewInstance.KilInstance, 0, 1, 0.5);
+                Move(NewInstance.KilInstance, new Thickness(NewInstance.KilInstance.Margin.Left, NewInstance.KilInstance.Margin.Top - 20, NewInstance.KilInstance.Margin.Right, NewInstance.KilInstance.Margin.Bottom), NewInstance.KilInstance.Margin, 0.75);
+            }
+            catch (Exception) { }
         }
 
         public MainWindow()
         {
             InitializeComponent();
-
-            Last = MostRecentRobloxLogFile();
 
             // make sure Roblox is installed
             if (!Directory.Exists(RobloxPath))
@@ -390,6 +464,7 @@ namespace MultipleRobloxInstances
 
                 MessageBox.Show("Roblox does not exist / Roblox cannot be found", "Roblox needs to be installed in C:\\Users\\[YourWindowsUsername]\\AppData\\Local\\Roblox. Multiple Roblox Instances could not find this folder. Make you are using the Roblox downloaded from Roblox (not from Microsoft Store).\n\nMultiple Roblox Instances will now close.");
                 Process.Start("https://www.roblox.com/download");
+                DisposeResources();
                 Environment.Exit(0);
             }
 
@@ -398,30 +473,28 @@ namespace MultipleRobloxInstances
                 MessageBoxResult result = MessageBox.Show("Multiple Roblox Instances needs to close Roblox.", "Roblox needs to be closed before Multiple Roblox Instances starts.\n\nShould Multiple Roblox Instances close all instances of Roblox [Yes]? If [No]. Multiple Roblox Instances will close, allowing you to close Roblox manually.\n\nWARNING: If you have any unsaved data in Roblox, click [No], save your data, and close Roblox. Make sure to open Multiple Roblox Instances before starting Roblox.", MessageBoxButton.YesNo);
                 if (result == MessageBoxResult.Yes)
                 {
-                    try { foreach (Process proc in Process.GetProcessesByName("RobloxPlayerBeta")) { proc.Kill(); } }
+                    try
+                    {
+                        foreach (Process proc in Process.GetProcessesByName("RobloxPlayerBeta"))
+                        {
+                            using (proc)
+                            {
+                                proc.Kill();
+                            }
+                        }
+                    }
                     catch { }
                 }
                 else
                 {
+                    DisposeResources();
                     Environment.Exit(0);
                 }
             }
 
-            // deprecated
-            WebClient WebStuff = new WebClient();
-            string VersionGet = WebStuff.DownloadString("https://raw.githubusercontent.com/Avaluate/MultipleRobloxInstances/refs/heads/main/UpdateAssets/Version");
-            WebStuff.Dispose();
-
-            // github adds an extra line for some reason
-            string OnlineVersion = VersionGet.Split(new[] { '\r', '\n' }).FirstOrDefault();
-            if (OnlineVersion != Version)
-            {
-                UpdateAvailable.Text = "Update Available: Version " + OnlineVersion;
-                UpdateAvailable.Visibility = Visibility.Visible;
-            }
-            
-            // start watching for rblx
-            ProcessWatch();
+            _ = CheckForUpdate();
+            ClaimExistingLogs();
+            StartLogWatch();
 
 
             try { Mutex.OpenExisting("ROBLOX_singletonMutex").Close(); }
@@ -453,7 +526,63 @@ namespace MultipleRobloxInstances
         // ------------- //
         private void Window_MouseDown(object sender, MouseButtonEventArgs e)
         {
-            DragMove();
+            if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed)
+            {
+                return;
+            }
+            for (DependencyObject? Node = e.OriginalSource as DependencyObject; Node != null && Node != this; Node = GetParentNode(Node))
+            {
+                if (Node is ButtonBase or ScrollBar or Thumb or TextBoxBase)
+                {
+                    return;
+                }
+            }
+            try { DragMove(); }
+            catch (InvalidOperationException) { }
+        }
+
+        private static DependencyObject? GetParentNode(DependencyObject Node)
+        {
+            if (Node is Visual)
+            {
+                return VisualTreeHelper.GetParent(Node);
+            }
+
+            return Node is FrameworkContentElement Content ? Content.Parent : null;
+        }
+
+        private async Task CheckForUpdate()
+        {
+            try
+            {
+                string VersionGet = await RobloxAPI.GetStringAsync("https://raw.githubusercontent.com/Avaluate/MultipleRobloxInstances/refs/heads/main/UpdateAssets/Version");
+
+                // github adds an extra line for some reason
+                string? OnlineVersion = VersionGet.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+                if (OnlineVersion != null && OnlineVersion != Version)
+                {
+                    UpdateAvailable.Text = "Update Available: Version " + OnlineVersion;
+                    UpdateAvailable.Visibility = Visibility.Visible;
+                }
+            }
+            catch (Exception) { }
+        }
+
+        private void DisposeResources()
+        {
+            try { LogWatch?.Dispose(); }
+            catch { }
+            LogWatch = null;
+
+            try { RobloxLock?.ReleaseMutex(); }
+            catch { }
+            try { RobloxLock?.Close(); }
+            catch { }
+            RobloxLock = null;
+
+            try { RobloxCookieLock?.Dispose(); }
+            catch { }
+            RobloxCookieLock = null;
         }
 
         private void UpdateAvailable_MouseDown(object sender, MouseButtonEventArgs e)
@@ -468,9 +597,7 @@ namespace MultipleRobloxInstances
 
         private void Close_Click(object sender, RoutedEventArgs e)
         {
-            // close locks, we don't care if it fails
-            try { RobloxLock.Close(); }
-            catch { }
+            DisposeResources();
             Environment.Exit(0);
         }
 
@@ -498,7 +625,7 @@ namespace MultipleRobloxInstances
         }
 
         // Handling startup anim
-        private async void Border_Loaded(object sender, RoutedEventArgs e)
+        private async void RootGrid_Loaded(object sender, RoutedEventArgs e)
         {
             // make all components transparent at first
             Fade(MW, 1, 0, 0);
@@ -512,10 +639,14 @@ namespace MultipleRobloxInstances
             Fade(TelegramIcon, 1, 0, 0);
             Fade(DiscordIcon, 1, 0, 0);
             Fade(GitHubIcon, 1, 0, 0);
+            Fade(EmptyState, 1, 0, 0);
+
+            UpdateEmptyState();
 
             await Task.Delay(100);
             Fade(MW, 0, 1, 1);
             await Task.Delay(100);
+            Fade(EmptyState, 0, 1, 0.5);
             Fade(WindowTitle, 0, 1, 0.5);
             Move(WindowTitle, new Thickness(WindowTitle.Margin.Left, WindowTitle.Margin.Top - 30, WindowTitle.Margin.Right, WindowTitle.Margin.Bottom), WindowTitle.Margin, 0.75);
             await Task.Delay(100);
@@ -545,5 +676,43 @@ namespace MultipleRobloxInstances
             Fade(GitHubIcon, 0, 1, 0.5);
             Move(GitHubIcon, new Thickness(GitHubIcon.Margin.Left, GitHubIcon.Margin.Top + 17, GitHubIcon.Margin.Right, GitHubIcon.Margin.Bottom), GitHubIcon.Margin, 0.75);
         }
+
+        // ---------------- //
+        // ** RESTART MGR ** //
+        // ---------------- //
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RM_UNIQUE_PROCESS
+        {
+            public int dwProcessId;
+            public System.Runtime.InteropServices.ComTypes.FILETIME ProcessStartTime;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct RM_PROCESS_INFO
+        {
+            public RM_UNIQUE_PROCESS Process;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+            public string strAppName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+            public string strServiceShortName;
+            public int ApplicationType;
+            public uint AppStatus;
+            public uint TSSessionId;
+            [MarshalAs(UnmanagedType.Bool)]
+            public bool bRestartable;
+        }
+
+        [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+        private static extern int RmStartSession(out uint pSessionHandle, int dwSessionFlags, string strSessionKey);
+
+        [DllImport("rstrtmgr.dll")]
+        private static extern int RmEndSession(uint pSessionHandle);
+
+        [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+        private static extern int RmRegisterResources(uint pSessionHandle, uint nFiles, string[] rgsFilenames, uint nApplications, RM_UNIQUE_PROCESS[]? rgApplications, uint nServices, string[]? rgsServiceNames);
+
+        [DllImport("rstrtmgr.dll")]
+        private static extern int RmGetList(uint dwSessionHandle, out uint pnProcInfoNeeded, ref uint pnProcInfo, [In, Out] RM_PROCESS_INFO[]? rgAffectedApps, ref uint lpdwRebootReasons);
     }
 }

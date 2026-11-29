@@ -4,25 +4,34 @@
   </a>
 </p>
 <p align="center">
-    <a title="Download MainDab" href="https://github.com/Avaluate/MultipleRobloxInstances/releases"><img alt="Download MainDab" src="https://raw.githubusercontent.com/Avaluate/MultipleRobloxInstances/refs/heads/main/Cover/Download.png" width=200 height=53></a>
+    <a title="Download Multiple Roblox Instances" href="https://github.com/Avaluate/MultipleRobloxInstances/releases"><img alt="Download Multiple Roblox Instances" src="https://raw.githubusercontent.com/Avaluate/MultipleRobloxInstances/refs/heads/main/Cover/Download.png" width=200 height=53></a>
     <a title="Instructions" href="https://github.com/Avaluate/MultipleRobloxInstances/wiki"><img alt="Insructions" src="https://raw.githubusercontent.com/Avaluate/MultipleRobloxInstances/refs/heads/main/Cover/Instructions.png" width=200 height=53></a>
     <a title="Discord" href="https://maindab.org/discord"><img alt="Discord" src="https://raw.githubusercontent.com/Avaluate/MultipleRobloxInstances/refs/heads/main/Cover/Discord.png" width=200 height=53></a>
     <a title="Telegram" href="https://t.me/maindabnow"><img alt="Telegram" src="https://raw.githubusercontent.com/Avaluate/MultipleRobloxInstances/refs/heads/main/Cover/Telegram.png" width=200 height=53></a>
   </p>
 
-## About
-**Multiple Roblox Instances is a tool used to run multiple windows of Roblox on different accounts at the same time.** 
+**Multiple Roblox Instances (MRI) is a Roblox tool allowing for 2 or more instances open on separate accounts.** It is working as of November 2026.
 
-The V2 release of Multiple Roblox Instances:
-* (attempts to) **fix Error 773 / error with teleports**
-* has a basic process manager for seeing accounts
+See [Releases](https://github.com/Avaluate/MultipleRobloxInstances/releases) for downloads and the [Wiki](https://github.com/Avaluate/MultipleRobloxInstances/wiki) for help.
 
-## Support warning
-* **Roblox is actively trying to prevent people from running multiple instances of Roblox** by closing other windows after a random amount of time. This is to prevent farming.
-* **I specifically made this tool to help myself with Roblox game development, not for farming purposes!** Do not expect me to attempt to bypass any prevention methods placed by Roblox in the future.
+## Features
+* Allows for opening Roblox on **2 or more accounts at the same time** (dependent on your system resources)
+* (Attempts to) **fix Error 773** (error with teleports)
+* Basic process manager to see which accounts are active
+* Windows 10/11 only
 
-See [Releases](https://github.com/Avaluate/MultipleRobloxInstances/releases/tag/V2) for downloads and [Wiki](https://github.com/Avaluate/MultipleRobloxInstances/wiki) for help.
+## Will Roblox ban people for using MRI?
+> [!CAUTION]
+> Users should be aware even if Roblox do not moderate people for using MRI, **Roblox games often prohibit using utilities like MRI, as MRI can be used for farming**.
+
+While Roblox likely considers using Multiple Roblox Instances unwanted behaviour, **there are no recorded instances of users being moderated in any form for using Multiple Roblox Instances**. This is also given Multiple Roblox Instances has about 230,000 downloads as of 2026.
+
+MainDab does not support or condone cheating. This tool is maintained to solely support game development in MainDab, not for "farming". Users use MRI at their own risk. 
+
 ## Is this a virus?
 No, [see this page for more information.](https://github.com/Avaluate/MultipleRobloxInstances/wiki/Is-this-a-virus%3F)
+
 ## Brief history
-I originally made this for [MainDab](https://github.com/Avaluate/MainDab), a keyless Roblox exploit. I unarchived this project to improve upon it.
+MRI was originally made as a tool for the [MainDab Roblox Exploit](https://github.com/Avaluate/MainDab), a keyless Roblox exploit.
+
+MRI is now maintained to assist with Roblox game development, given the inconsistency between simulating multiple players in Roblox Studio and multiple players in a real situation.

@@ -2,25 +2,36 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-	  <TargetFramework>net8.0-windows7.0</TargetFramework>
+	  <TargetFramework>net8.0-windows10.0.17763.0</TargetFramework>
 	  <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
-	<PublishSingleFile>true</PublishSingleFile>
+	<ApplicationManifest>app.manifest</ApplicationManifest>
 	<ApplicationIcon>MultipleRobloxInstances.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <!-- Single-file publish; the RID and self-contained settings live in Properties\PublishProfiles\SingleFile.pubxml -->
+  <PropertyGroup>
+	<PublishSingleFile>true</PublishSingleFile>
+	<IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+	<DebugType>embedded</DebugType>
+	<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+	<SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+	<Title>Multiple Roblox Instances</Title>
+	<Company>MainDab Ministry of Transportation</Company>
+	<Product>Multiple Roblox Instances</Product>
+	<Description>Multiple Roblox Instances is a Roblox tool allowing for 2 or more instances open on separate accounts.</Description>
+  </PropertyGroup>
+
   <ItemGroup>
-    <Content Include="MultipleRobloxInstances.ico" />
+	<Content Include="MultipleRobloxInstances.ico" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Costura.Fody" Version="6.0.0">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
-    <PackageReference Include="System.Management" Version="9.0.6" />
+	<PackageReference Include="Costura.Fody" Version="6.2.0">
+	  <PrivateAssets>all</PrivateAssets>
+	</PackageReference>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>
 
   <ItemGroup>
